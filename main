@@ -1,8 +1,33 @@
-if type(getgenv) == "function" then
-    pcall(function()
-        getgenv().RHYTHM = Config
-    end)
-end
+--[[
+    RHYTHM V1 - Multi Account Control
+    ==================================
+
+    Set your config BEFORE running the loadstring:
+
+    getgenv().RHYTHM = {
+        MasterUsername = "deadlytragedy",
+        Prefix = ".",
+        SilentMode = false,
+        BridgeFile = "rhythm_v1_bridge.txt",
+        SmartJump = true,
+        Bots = {
+            b1 = "RobloxRoVal33",
+            b2 = "RobloxRoVal35",
+            b3 = "RobloxVal353",
+            b4 = "1_19999999998",
+            b5 = "",
+            b6 = "",
+            b7 = "",
+            b8 = "",
+            b9 = "",
+            b10 = ""
+        }
+    }
+
+    loadstring(game:HttpGet("YOUR_RAW_URL_HERE"))()
+]]
+
+local ActiveConfig = (type(getgenv) == "function" and type(getgenv().RHYTHM) == "table" and getgenv().RHYTHM) or {}
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -51,7 +76,6 @@ local function GetUiParent()
 end
 
 local UiParent = GetUiParent()
-local ActiveConfig = (type(getgenv) == "function" and type(getgenv().RHYTHM) == "table" and getgenv().RHYTHM) or Config
 
 local function GetBotMap()
     if type(ActiveConfig.Bots) == "table" then
@@ -95,19 +119,19 @@ local AnimIds = {
 }
 
 local CommandCatalog = {
-    { cmd = ".goto <player> <bot>", desc = "Teleports or moves selected bot(s) beside target player." },
-    { cmd = ".bring <bot>", desc = "Brings selected bot(s) to your spot." },
-    { cmd = ".follow <player> <bot>", desc = "Follows target player with 3-ray smart jump." },
-    { cmd = ".circle <player> <bot> <r>", desc = "Orbits target player at radius r." },
-    { cmd = ".swarm <player> <bot> <r>", desc = "Tight orbit around target player." },
-    { cmd = ".jump <bot>", desc = "Makes targeted bot(s) jump." },
-    { cmd = ".sit <bot>", desc = "Stops movement and makes targeted bot(s) sit." },
-    { cmd = ".reset <bot>", desc = "Stops movement, unsits, and resets root position." },
-    { cmd = ".stop <bot>", desc = "Stops active movement or formation." },
-    { cmd = ".freeze <bot>", desc = "Toggles anchoring on selected bot(s)." },
-    { cmd = ".unfreeze <bot>", desc = "Unanchors targeted bot(s)." },
-    { cmd = ".dance <1/2/3> <bot>", desc = "Loops dance 1, 2, or 3 on selected bot(s)." },
-    { cmd = ".dance stop <bot>", desc = "Stops active dance animation." }
+    { cmd = ".goto <player> [bot/all]", desc = "Teleports targeted bot(s) beside <player>." },
+    { cmd = ".bring [bot/all]", desc = "Brings targeted bot(s) to master." },
+    { cmd = ".follow <player> [bot/all]", desc = "Follows <player> with 3-ray smart jump." },
+    { cmd = ".circle <player> [bot/all] [radius]", desc = "Orbits <player> at [radius] (default 12)." },
+    { cmd = ".swarm <player> [bot/all] [radius]", desc = "Tight orbit around <player> (default 10)." },
+    { cmd = ".stop [bot/all]", desc = "Stops active movement or formation." },
+    { cmd = ".freeze [bot/all]", desc = "Toggles anchoring on targeted bot(s)." },
+    { cmd = ".unfreeze [bot/all]", desc = "Unanchors targeted bot(s)." },
+    { cmd = ".dance <1|2|3> [bot/all]", desc = "Loops dance 1, 2, or 3 on targeted bot(s)." },
+    { cmd = ".dance stop [bot/all]", desc = "Stops active dance animation." },
+    { cmd = ".jump [bot/all]", desc = "Makes targeted bot(s) jump." },
+    { cmd = ".sit [bot/all]", desc = "Stops movement and makes targeted bot(s) sit." },
+    { cmd = ".reset [bot/all]", desc = "Stops movement, unsits, and resets root position." }
 }
 
 local function TrackConn(conn)
@@ -338,7 +362,7 @@ local function StartFormation(mode, targetPlr, radius)
     local token = movementToken
     movementMode = mode
     movementTarget = targetPlr
-    movementRadius = math.clamp(tonumber(radius) or 10, 4, 60)
+    movementRadius = math.clamp(tonumber(radius) or (mode == "circle" and 12 or 10), 4, 60)
 
     local _, mySlot = GetMyBotIndex()
     local botIdx = tonumber((mySlot or "b1"):match("^b(%d+)$")) or 1
@@ -362,7 +386,10 @@ local function StartFormation(mode, targetPlr, radius)
                 dest = targetRoot.Position + Vector3.new(botIdx % 2 == 0 and 4 or -4, 0, botIdx * 3 + 5)
             elseif mode == "circle" or mode == "swarm" then
                 local angle = (botIdx / BotCount) * math.pi * 2
-                local dist = mode == "circle" and movementRadius or (movementRadius * 0.5)
+                local dist = movementRadius
+                if mode == "swarm" then
+                    dist = movementRadius * 0.55
+                end
                 dest = targetRoot.Position + Vector3.new(math.cos(angle) * dist, 0, math.sin(angle) * dist)
             end
 
@@ -1215,7 +1242,7 @@ local function RenderCommandsList()
     for i, entry in ipairs(CommandCatalog) do
         local row = MakeCard(4, 22 + (i - 1) * 42, 532, 36)
         local cmdLbl = Instance.new("TextLabel", row)
-        cmdLbl.Size = UDim2.fromOffset(188, 36)
+        cmdLbl.Size = UDim2.fromOffset(220, 36)
         cmdLbl.Position = UDim2.fromOffset(12, 0)
         cmdLbl.BackgroundTransparency = 1
         cmdLbl.Text = entry.cmd
@@ -1225,8 +1252,8 @@ local function RenderCommandsList()
         cmdLbl.TextXAlignment = Enum.TextXAlignment.Left
 
         local descLbl = Instance.new("TextLabel", row)
-        descLbl.Size = UDim2.new(1, -208, 1, 0)
-        descLbl.Position = UDim2.fromOffset(200, 0)
+        descLbl.Size = UDim2.new(1, -240, 1, 0)
+        descLbl.Position = UDim2.fromOffset(230, 0)
         descLbl.BackgroundTransparency = 1
         descLbl.Text = entry.desc
         descLbl.TextColor3 = Theme.Muted
