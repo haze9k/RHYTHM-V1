@@ -1231,10 +1231,43 @@ end
 local function RenderBots()
 	ClearBody()
 	BotMap = GetBotMap()
-	SectionTitle("BOT SLOTS", 4)
+
+	-- Collect only slots that have a real username
+	local activeSlots = {}
+	for i = 1, BotCount do
+		local slot = "b" .. i
+		local raw = BotMap[slot]
+		if type(raw) == "string" and raw:match("%S") then
+			local name = raw:match("^%s*(.-)%s*$")
+			local inServer = false
+			local needle = NormalizeName(name)
+			for _, plr in ipairs(Players:GetPlayers()) do
+				if NormalizeName(plr.Name) == needle or NormalizeName(plr.DisplayName) == needle then
+					inServer = true
+					break
+				end
+			end
+			table.insert(activeSlots, {
+				slot = slot,
+				name = name,
+				online = inServer,
+				selected = IsSlotSelected(slot)
+			})
+		end
+	end
+
+	SectionTitle("BOTS  •  " .. #activeSlots .. " CONFIGURED", 4)
+
 	local barCard = MakeCard(4, 26, 541, 40)
-	ActionChip(barCard, "Select All", 10, 7, 110, 26, selectedAll, function() SelectAllBots() RenderBots() end)
-	ActionChip(barCard, "Deselect", 128, 7, 110, 26, false, function() DeselectAllBots() RenderBots() end)
+	ActionChip(barCard, "Select All", 10, 7, 110, 26, selectedAll, function()
+		SelectAllBots()
+		RenderBots()
+	end)
+	ActionChip(barCard, "Deselect", 128, 7, 110, 26, false, function()
+		DeselectAllBots()
+		RenderBots()
+	end)
+
 	local selLbl = Instance.new("TextLabel", barCard)
 	selLbl.Size = UDim2.new(1, -260, 1, 0)
 	selLbl.Position = UDim2.fromOffset(250, 0)
@@ -1244,39 +1277,56 @@ local function RenderBots()
 	selLbl.Font = Enum.Font.Code
 	selLbl.TextSize = 11
 	selLbl.TextXAlignment = Enum.TextXAlignment.Right
-	for i = 1, BotCount do
-		local slot = "b" .. i
-		local rawAssigned = BotMap[slot]
-		local assigned = (type(rawAssigned) == "string" and rawAssigned:match("%S")) and (rawAssigned:match("^%s*(.-)%s*$")) or "Unassigned"
-		local isSel = IsSlotSelected(slot)
-		local inServer = false
-		if assigned ~= "Unassigned" then
-			local needle = NormalizeName(assigned)
-			for _, plr in ipairs(Players:GetPlayers()) do
-				if NormalizeName(plr.Name) == needle or NormalizeName(plr.DisplayName) == needle then
-					inServer = true
-					break
-				end
-			end
-		end
-		local row = MakeCard(4, 76 + (i - 1) * 38, 541, 32)
+
+	if #activeSlots == 0 then
+		local empty = MakeCard(4, 76, 541, 50)
+		local emptyLbl = Instance.new("TextLabel", empty)
+		emptyLbl.Size = UDim2.new(1, -20, 1, 0)
+		emptyLbl.Position = UDim2.fromOffset(12, 0)
+		emptyLbl.BackgroundTransparency = 1
+		emptyLbl.Text = "No bots configured. Add usernames in getgenv().RHYTHM.Bots"
+		emptyLbl.TextColor3 = Theme.Muted
+		emptyLbl.Font = Enum.Font.Gotham
+		emptyLbl.TextSize = 13
+		emptyLbl.TextXAlignment = Enum.TextXAlignment.Left
+		return
+	end
+
+	for idx, info in ipairs(activeSlots) do
+		local row = MakeCard(4, 76 + (idx - 1) * 42, 541, 36)
+
+		-- Status dot
 		local dot = Instance.new("Frame", row)
-		dot.Size = UDim2.fromOffset(7, 7)
-		dot.Position = UDim2.fromOffset(12, 12)
-		dot.BackgroundColor3 = inServer and Theme.Success or Theme.Muted
+		dot.Size = UDim2.fromOffset(8, 8)
+		dot.Position = UDim2.fromOffset(14, 14)
+		dot.BackgroundColor3 = info.online and Theme.Success or Theme.Muted
 		dot.BorderSizePixel = 0
 		Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
+		-- Slot + name
 		local lbl = Instance.new("TextLabel", row)
-		lbl.Size = UDim2.new(1, -130, 1, 0)
-		lbl.Position = UDim2.fromOffset(28, 0)
+		lbl.Size = UDim2.new(1, -160, 1, 0)
+		lbl.Position = UDim2.fromOffset(32, 0)
 		lbl.BackgroundTransparency = 1
-		lbl.Text = string.upper(slot) .. "   " .. assigned .. (inServer and "  ONLINE" or "")
-		lbl.TextColor3 = assigned == "Unassigned" and Theme.Muted or Theme.Ink
+		lbl.Text = string.upper(info.slot) .. "   " .. info.name
+		lbl.TextColor3 = Theme.Ink
 		lbl.Font = Enum.Font.Code
-		lbl.TextSize = 12
+		lbl.TextSize = 13
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
-		ActionChip(row, isSel and "SELECTED" or "SELECT", 430, 4, 100, 24, isSel, function()
-			ToggleBotSelection(slot)
+
+		-- Online / Offline badge
+		local status = Instance.new("TextLabel", row)
+		status.Size = UDim2.fromOffset(70, 20)
+		status.Position = UDim2.fromOffset(340, 8)
+		status.BackgroundColor3 = info.online and Color3.fromRGB(16, 60, 40) or Theme.Tile
+		status.Text = info.online and "ONLINE" or "OFFLINE"
+		status.TextColor3 = info.online and Theme.Success or Theme.Muted
+		status.Font = Enum.Font.Code
+		status.TextSize = 11
+		Instance.new("UICorner", status).CornerRadius = UDim.new(0, 4)
+
+		ActionChip(row, info.selected and "SELECTED" or "SELECT", 420, 5, 108, 26, info.selected, function()
+			ToggleBotSelection(info.slot)
 			RenderBots()
 		end)
 	end
@@ -1366,24 +1416,44 @@ CreateNavTab("Logs", "06", RenderLogs)
 SetActiveTab("Overview")
 RenderOverview()
 
+-- Reliable drag system
+Top.Active = true
+Sidebar.Active = true
+
 local dragging = false
 local dragStart = nil
 local startPos = nil
-local function StartDrag(input)
+
+local function updateDrag(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		Main.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+end
+
+TrackConn(Top.InputBegan:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 		dragging = true
 		dragStart = input.Position
 		startPos = Main.Position
 	end
-end
-TrackConn(Top.InputBegan:Connect(StartDrag))
-TrackConn(Sidebar.InputBegan:Connect(StartDrag))
-TrackConn(UserInputService.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-		local delta = input.Position - dragStart
-		Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+end))
+
+TrackConn(Sidebar.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = Main.Position
 	end
 end))
+
+TrackConn(UserInputService.InputChanged:Connect(updateDrag))
+
 TrackConn(UserInputService.InputEnded:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 		dragging = false
