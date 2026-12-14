@@ -893,4 +893,660 @@ ModeBadge.Size = UDim2.fromOffset(118, 22)
 ModeBadge.Position = UDim2.new(1, -198, 0, 10)
 ModeBadge.BackgroundColor3 = Theme.Tile
 ModeBadge.Text = SilentMode and "SILENT // FILE" or "CHAT // LIVE"
-ModeBadge.
+ModeBadge.TextColor3 = SilentMode and Theme.Lime or Theme.Amber
+ModeBadge.Font = Enum.Font.Code
+ModeBadge.TextSize = 10
+Instance.new("UICorner", ModeBadge).CornerRadius = UDim.new(0, 4)
+
+local MinBtn = Instance.new("TextButton", Top)
+MinBtn.Size = UDim2.fromOffset(26, 26)
+MinBtn.Position = UDim2.new(1, -68, 0, 8)
+MinBtn.BackgroundColor3 = Theme.Tile
+MinBtn.Text = "-"
+MinBtn.TextColor3 = Theme.Muted
+MinBtn.Font = Enum.Font.Code
+MinBtn.TextSize = 15
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 4)
+
+local CloseBtn = Instance.new("TextButton", Top)
+CloseBtn.Size = UDim2.fromOffset(26, 26)
+CloseBtn.Position = UDim2.new(1, -36, 0, 8)
+CloseBtn.BackgroundColor3 = Theme.Tile
+CloseBtn.Text = "x"
+CloseBtn.TextColor3 = Theme.Muted
+CloseBtn.Font = Enum.Font.Code
+CloseBtn.TextSize = 13
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 4)
+
+local Sidebar = Instance.new("Frame", Main)
+Sidebar.Size = UDim2.new(0, 152, 1, -42)
+Sidebar.Position = UDim2.fromOffset(0, 42)
+Sidebar.BackgroundColor3 = Theme.Panel
+Sidebar.BorderSizePixel = 0
+
+local Body = Instance.new("ScrollingFrame", Main)
+Body.Size = UDim2.new(1, -168, 1, -58)
+Body.Position = UDim2.fromOffset(160, 50)
+Body.BackgroundTransparency = 1
+Body.BorderSizePixel = 0
+Body.CanvasSize = UDim2.new(0, 0, 0, 0)
+Body.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Body.ScrollBarThickness = 2
+Body.ScrollBarImageColor3 = Theme.Line
+
+local Minimized = false
+MinBtn.MouseButton1Click:Connect(function()
+    Minimized = not Minimized
+    MinBtn.Text = Minimized and "+" or "-"
+    if Minimized then
+        Sidebar.Visible = false
+        Body.Visible = false
+        TweenService:Create(Main, TweenInfo.new(0.18, Enum.EasingStyle.Quad), {
+            Size = UDim2.fromOffset(720, 42)
+        }):Play()
+    else
+        local expandTween = TweenService:Create(Main, TweenInfo.new(0.18, Enum.EasingStyle.Quad), {
+            Size = UDim2.fromOffset(720, 486)
+        })
+        expandTween:Play()
+        expandTween.Completed:Connect(function()
+            if not Minimized then
+                Sidebar.Visible = true
+                Body.Visible = true
+            end
+        end)
+    end
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    ShutdownSession()
+end)
+
+local SideLine = Instance.new("Frame", Sidebar)
+SideLine.Size = UDim2.new(0, 1, 1, 0)
+SideLine.Position = UDim2.new(1, -1, 0, 0)
+SideLine.BackgroundColor3 = Theme.Line
+SideLine.BorderSizePixel = 0
+
+local SideList = Instance.new("Frame", Sidebar)
+SideList.Size = UDim2.new(1, -16, 1, -72)
+SideList.Position = UDim2.fromOffset(8, 10)
+SideList.BackgroundTransparency = 1
+
+local SideLayout = Instance.new("UIListLayout", SideList)
+SideLayout.Padding = UDim.new(0, 3)
+
+local TargetBox = Instance.new("Frame", Sidebar)
+TargetBox.Size = UDim2.new(1, -16, 0, 46)
+TargetBox.Position = UDim2.new(0, 8, 1, -54)
+TargetBox.BackgroundColor3 = Theme.Tile
+TargetBox.BorderSizePixel = 0
+Instance.new("UICorner", TargetBox).CornerRadius = UDim.new(0, 5)
+
+local TargetCap = Instance.new("TextLabel", TargetBox)
+TargetCap.Size = UDim2.new(1, -16, 0, 13)
+TargetCap.Position = UDim2.fromOffset(10, 6)
+TargetCap.BackgroundTransparency = 1
+TargetCap.Text = "SELECTED"
+TargetCap.TextColor3 = Theme.Muted
+TargetCap.Font = Enum.Font.Code
+TargetCap.TextSize = 9
+TargetCap.TextXAlignment = Enum.TextXAlignment.Left
+
+TargetVal = Instance.new("TextLabel", TargetBox)
+TargetVal.Size = UDim2.new(1, -16, 0, 18)
+TargetVal.Position = UDim2.fromOffset(10, 21)
+TargetVal.BackgroundTransparency = 1
+TargetVal.Text = "ALL (" .. BotCount .. ")"
+TargetVal.TextColor3 = Theme.Lime
+TargetVal.Font = Enum.Font.Code
+TargetVal.TextSize = 12
+TargetVal.TextXAlignment = Enum.TextXAlignment.Left
+RefreshSelectionSummary()
+
+local NavButtons = {}
+
+local function SetActiveTab(name)
+    for tabName, items in pairs(NavButtons) do
+        local sel = (tabName == name)
+        items.btn.BackgroundColor3 = sel and Theme.TileHover or Theme.Panel
+        items.label.TextColor3 = sel and Theme.Ink or Theme.Muted
+        items.bar.Visible = sel
+    end
+end
+
+local function CreateNavTab(name, tag, callback)
+    local btn = Instance.new("TextButton", SideList)
+    btn.Size = UDim2.new(1, 0, 0, 32)
+    btn.BackgroundColor3 = Theme.Panel
+    btn.BorderSizePixel = 0
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+    local bar = Instance.new("Frame", btn)
+    bar.Size = UDim2.new(0, 2, 0, 16)
+    bar.Position = UDim2.fromOffset(4, 8)
+    bar.BackgroundColor3 = Theme.Lime
+    bar.BorderSizePixel = 0
+    bar.Visible = false
+
+    local label = Instance.new("TextLabel", btn)
+    label.Size = UDim2.new(1, -18, 1, 0)
+    label.Position = UDim2.fromOffset(12, 0)
+    label.BackgroundTransparency = 1
+    label.Text = "[" .. tag .. "] " .. name
+    label.TextColor3 = Theme.Muted
+    label.Font = Enum.Font.GothamMedium
+    label.TextSize = 12
+    label.TextXAlignment = Enum.TextXAlignment.Left
+
+    NavButtons[name] = { btn = btn, label = label, bar = bar }
+    btn.MouseButton1Click:Connect(function()
+        SetActiveTab(name)
+        callback()
+    end)
+end
+
+local function ClearBody()
+    OnLogUpdated = nil
+    Body.CanvasPosition = Vector2.new(0, 0)
+    for _, child in ipairs(Body:GetChildren()) do
+        child:Destroy()
+    end
+end
+
+local function SectionTitle(text, yPos)
+    local lbl = Instance.new("TextLabel", Body)
+    lbl.Size = UDim2.new(1, -8, 0, 16)
+    lbl.Position = UDim2.fromOffset(4, yPos)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = Theme.Muted
+    lbl.Font = Enum.Font.Code
+    lbl.TextSize = 10
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    return lbl
+end
+
+local function MakeCard(x, y, w, h)
+    local card = Instance.new("Frame", Body)
+    card.Size = UDim2.fromOffset(w, h)
+    card.Position = UDim2.fromOffset(x, y)
+    card.BackgroundColor3 = Theme.Panel
+    card.BorderSizePixel = 0
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
+    local stroke = Instance.new("UIStroke", card)
+    stroke.Color = Theme.Line
+    stroke.Thickness = 1
+    return card
+end
+
+local function ActionChip(parent, text, x, y, w, h, active, callback)
+    local btn = Instance.new("TextButton", parent)
+    btn.Size = UDim2.fromOffset(w, h)
+    btn.Position = UDim2.fromOffset(x, y)
+    btn.BackgroundColor3 = active and Theme.LimeDim or Theme.Tile
+    btn.BorderSizePixel = 0
+    btn.Text = text
+    btn.TextColor3 = active and Theme.Lime or Theme.Ink
+    btn.Font = Enum.Font.GothamSemiBold
+    btn.TextSize = 11
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+    local st = Instance.new("UIStroke", btn)
+    st.Color = active and Theme.Lime or Theme.Line
+    st.Thickness = 1
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+local function RenderOverview()
+    ClearBody()
+    BotMap = GetBotMap()
+    local configuredCount = 0
+    for i = 1, BotCount do
+        if BotMap["b" .. i] and BotMap["b" .. i] ~= "" then
+            configuredCount += 1
+        end
+    end
+
+    SectionTitle("SESSION", 2)
+
+    local c1 = MakeCard(4, 22, 172, 64)
+    local l1 = Instance.new("TextLabel", c1)
+    l1.Size = UDim2.new(1, -20, 0, 14)
+    l1.Position = UDim2.fromOffset(12, 10)
+    l1.BackgroundTransparency = 1
+    l1.Text = "MASTER"
+    l1.TextColor3 = Theme.Muted
+    l1.Font = Enum.Font.Code
+    l1.TextSize = 9
+    l1.TextXAlignment = Enum.TextXAlignment.Left
+
+    local v1 = Instance.new("TextLabel", c1)
+    v1.Size = UDim2.new(1, -20, 0, 20)
+    v1.Position = UDim2.fromOffset(12, 28)
+    v1.BackgroundTransparency = 1
+    v1.Text = MasterUsername
+    v1.TextColor3 = Theme.Ink
+    v1.Font = Enum.Font.GothamBold
+    v1.TextSize = 13
+    v1.TextXAlignment = Enum.TextXAlignment.Left
+
+    local c2 = MakeCard(184, 22, 172, 64)
+    local l2 = Instance.new("TextLabel", c2)
+    l2.Size = UDim2.new(1, -20, 0, 14)
+    l2.Position = UDim2.fromOffset(12, 10)
+    l2.BackgroundTransparency = 1
+    l2.Text = "ROSTER"
+    l2.TextColor3 = Theme.Muted
+    l2.Font = Enum.Font.Code
+    l2.TextSize = 9
+    l2.TextXAlignment = Enum.TextXAlignment.Left
+
+    local v2 = Instance.new("TextLabel", c2)
+    v2.Size = UDim2.new(1, -20, 0, 20)
+    v2.Position = UDim2.fromOffset(12, 28)
+    v2.BackgroundTransparency = 1
+    v2.Text = configuredCount .. "/" .. BotCount .. " ACTIVE"
+    v2.TextColor3 = Theme.Live
+    v2.Font = Enum.Font.Code
+    v2.TextSize = 13
+    v2.TextXAlignment = Enum.TextXAlignment.Left
+
+    local c3 = MakeCard(364, 22, 172, 64)
+    local l3 = Instance.new("TextLabel", c3)
+    l3.Size = UDim2.new(1, -20, 0, 14)
+    l3.Position = UDim2.fromOffset(12, 10)
+    l3.BackgroundTransparency = 1
+    l3.Text = "JUMP ASSIST"
+    l3.TextColor3 = Theme.Muted
+    l3.Font = Enum.Font.Code
+    l3.TextSize = 9
+    l3.TextXAlignment = Enum.TextXAlignment.Left
+
+    local v3 = Instance.new("TextLabel", c3)
+    v3.Size = UDim2.new(1, -20, 0, 20)
+    v3.Position = UDim2.fromOffset(12, 28)
+    v3.BackgroundTransparency = 1
+    v3.Text = SmartJumpEnabled and "3-RAY ON" or "OFF"
+    v3.TextColor3 = SmartJumpEnabled and Theme.Lime or Theme.Muted
+    v3.Font = Enum.Font.Code
+    v3.TextSize = 13
+    v3.TextXAlignment = Enum.TextXAlignment.Left
+
+    SectionTitle("TARGET SELECTION", 102)
+    local tCard = MakeCard(4, 122, 532, 74)
+    local targets = { "all", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10" }
+    for idx, t in ipairs(targets) do
+        local col = (idx - 1) % 6
+        local row = math.floor((idx - 1) / 6)
+        local isSel = (t == "all") and selectedAll or IsSlotSelected(t)
+        ActionChip(tCard, string.upper(t), 10 + col * 86, 10 + row * 30, 80, 24, isSel, function()
+            if t == "all" then
+                SelectAllBots()
+            else
+                ToggleBotSelection(t)
+            end
+            RenderOverview()
+        end)
+    end
+
+    SectionTitle("DISPATCH // " .. string.upper(SelectedTarget), 212)
+    local aCard = MakeCard(4, 232, 532, 110)
+    ActionChip(aCard, "Bring", 10, 12, 123, 28, true, function()
+        SendCommand("bring " .. SelectedTarget)
+    end)
+    ActionChip(aCard, "Follow Me", 139, 12, 123, 28, false, function()
+        SendCommand("follow " .. MasterUsername .. " " .. SelectedTarget)
+    end)
+    ActionChip(aCard, "Circle Me", 268, 12, 123, 28, false, function()
+        SendCommand("circle " .. MasterUsername .. " " .. SelectedTarget .. " 12")
+    end)
+    ActionChip(aCard, "Stop", 397, 12, 125, 28, false, function()
+        SendCommand("stop " .. SelectedTarget)
+    end)
+
+    ActionChip(aCard, "Swarm Me", 10, 50, 123, 28, false, function()
+        SendCommand("swarm " .. MasterUsername .. " " .. SelectedTarget .. " 10")
+    end)
+    ActionChip(aCard, "Freeze", 139, 50, 123, 28, false, function()
+        SendCommand("freeze " .. SelectedTarget)
+    end)
+    ActionChip(aCard, "Dance 1", 268, 50, 123, 28, false, function()
+        SendCommand("dance 1 " .. SelectedTarget)
+    end)
+    ActionChip(aCard, "Stop Dance", 397, 50, 125, 28, false, function()
+        SendCommand("dance stop " .. SelectedTarget)
+    end)
+end
+
+local function RenderCommandsList()
+    ClearBody()
+    SectionTitle("COMMANDS (" .. #CommandCatalog .. ")", 2)
+    for i, entry in ipairs(CommandCatalog) do
+        local row = MakeCard(4, 22 + (i - 1) * 42, 532, 36)
+        local cmdLbl = Instance.new("TextLabel", row)
+        cmdLbl.Size = UDim2.fromOffset(188, 36)
+        cmdLbl.Position = UDim2.fromOffset(12, 0)
+        cmdLbl.BackgroundTransparency = 1
+        cmdLbl.Text = entry.cmd
+        cmdLbl.TextColor3 = Theme.Lime
+        cmdLbl.Font = Enum.Font.Code
+        cmdLbl.TextSize = 11
+        cmdLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+        local descLbl = Instance.new("TextLabel", row)
+        descLbl.Size = UDim2.new(1, -208, 1, 0)
+        descLbl.Position = UDim2.fromOffset(200, 0)
+        descLbl.BackgroundTransparency = 1
+        descLbl.Text = entry.desc
+        descLbl.TextColor3 = Theme.Muted
+        descLbl.Font = Enum.Font.Gotham
+        descLbl.TextSize = 11
+        descLbl.TextWrapped = true
+        descLbl.TextXAlignment = Enum.TextXAlignment.Left
+    end
+end
+
+local function RenderExecutePage()
+    ClearBody()
+    SectionTitle("COMMAND LINE", 2)
+
+    local boxCard = MakeCard(4, 22, 532, 124)
+    local Input = Instance.new("TextBox", boxCard)
+    Input.Size = UDim2.new(1, -126, 0, 38)
+    Input.Position = UDim2.fromOffset(12, 12)
+    Input.BackgroundColor3 = Theme.Bg
+    Input.TextColor3 = Theme.Ink
+    Input.PlaceholderText = Prefix .. "follow " .. MasterUsername .. " " .. SelectedTarget
+    Input.PlaceholderColor3 = Theme.Muted
+    Input.Font = Enum.Font.Code
+    Input.TextSize = 12
+    Input.ClearTextOnFocus = false
+    Instance.new("UICorner", Input).CornerRadius = UDim.new(0, 5)
+    local pad = Instance.new("UIPadding", Input)
+    pad.PaddingLeft = UDim.new(0, 10)
+
+    local StatusLbl = Instance.new("TextLabel", boxCard)
+    StatusLbl.Size = UDim2.new(1, -24, 0, 20)
+    StatusLbl.Position = UDim2.fromOffset(12, 60)
+    StatusLbl.BackgroundTransparency = 1
+    StatusLbl.Text = "TARGET: " .. string.upper(SelectedTarget) .. "  |  ENTER OR RUN"
+    StatusLbl.TextColor3 = Theme.Lime
+    StatusLbl.Font = Enum.Font.Code
+    StatusLbl.TextSize = 10
+    StatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    local HintLbl = Instance.new("TextLabel", boxCard)
+    HintLbl.Size = UDim2.new(1, -24, 0, 20)
+    HintLbl.Position = UDim2.fromOffset(12, 86)
+    HintLbl.BackgroundTransparency = 1
+    HintLbl.Text = SilentMode and "Bridge file mode active." or "Chat dispatch mode active."
+    HintLbl.TextColor3 = Theme.Muted
+    HintLbl.Font = Enum.Font.Gotham
+    HintLbl.TextSize = 11
+    HintLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    local function TriggerRun()
+        local txt = Input.Text
+        if txt and txt:match("%S") then
+            SendCommand(txt)
+            StatusLbl.Text = "SENT: " .. txt
+            Input.Text = ""
+        end
+    end
+
+    ActionChip(boxCard, "RUN", 418, 12, 102, 38, true, TriggerRun)
+    Input.FocusLost:Connect(function(enterPressed)
+        if enterPressed then
+            TriggerRun()
+        end
+    end)
+
+    SectionTitle("OUTPUT", 162)
+    local logCard = MakeCard(4, 182, 532, 224)
+    local logOut = Instance.new("TextLabel", logCard)
+    logOut.Size = UDim2.new(1, -24, 1, -18)
+    logOut.Position = UDim2.fromOffset(12, 9)
+    logOut.BackgroundTransparency = 1
+    logOut.TextColor3 = Theme.Muted
+    logOut.Font = Enum.Font.Code
+    logOut.TextSize = 11
+    logOut.TextXAlignment = Enum.TextXAlignment.Left
+    logOut.TextYAlignment = Enum.TextYAlignment.Top
+    logOut.TextWrapped = true
+    logOut.Text = table.concat(Logs, "\n")
+
+    OnLogUpdated = function()
+        if logOut and logOut.Parent then
+            logOut.Text = table.concat(Logs, "\n")
+        end
+    end
+end
+
+local function RenderBots()
+    ClearBody()
+    BotMap = GetBotMap()
+    SectionTitle("BOT SLOTS", 2)
+
+    local barCard = MakeCard(4, 22, 532, 38)
+    ActionChip(barCard, "Select All", 10, 7, 110, 24, selectedAll, function()
+        SelectAllBots()
+        RenderBots()
+    end)
+    ActionChip(barCard, "Deselect", 128, 7, 110, 24, false, function()
+        DeselectAllBots()
+        RenderBots()
+    end)
+
+    local selLbl = Instance.new("TextLabel", barCard)
+    selLbl.Size = UDim2.new(1, -252, 1, 0)
+    selLbl.Position = UDim2.fromOffset(246, 0)
+    selLbl.BackgroundTransparency = 1
+    selLbl.Text = "TARGET: " .. string.upper(SelectedTarget)
+    selLbl.TextColor3 = Theme.Lime
+    selLbl.Font = Enum.Font.Code
+    selLbl.TextSize = 10
+    selLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    selLbl.TextXAlignment = Enum.TextXAlignment.Right
+
+    for i = 1, BotCount do
+        local slot = "b" .. i
+        local rawAssigned = BotMap[slot]
+        local assigned = (type(rawAssigned) == "string" and rawAssigned:match("%S")) and (rawAssigned:match("^%s*(.-)%s*$")) or "Unassigned"
+        local isSel = IsSlotSelected(slot)
+        local inServer = false
+        if assigned ~= "Unassigned" then
+            local needle = NormalizeName(assigned)
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if NormalizeName(plr.Name) == needle or NormalizeName(plr.DisplayName) == needle then
+                    inServer = true
+                    break
+                end
+            end
+        end
+
+        local row = MakeCard(4, 66 + (i - 1) * 37, 532, 31)
+        local dot = Instance.new("Frame", row)
+        dot.Size = UDim2.fromOffset(6, 6)
+        dot.Position = UDim2.fromOffset(12, 12)
+        dot.BackgroundColor3 = inServer and Theme.Live or Theme.Muted
+        dot.BorderSizePixel = 0
+        Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
+        local lbl = Instance.new("TextLabel", row)
+        lbl.Size = UDim2.new(1, -124, 1, 0)
+        lbl.Position = UDim2.fromOffset(26, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = string.upper(slot) .. "  /  " .. assigned .. (inServer and "  [ONLINE]" or "")
+        lbl.TextColor3 = assigned == "Unassigned" and Theme.Muted or Theme.Ink
+        lbl.Font = Enum.Font.Code
+        lbl.TextSize = 11
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+        ActionChip(row, isSel and "SELECTED" or "SELECT", 436, 4, 86, 23, isSel, function()
+            ToggleBotSelection(slot)
+            RenderBots()
+        end)
+    end
+end
+
+local function RenderSettings()
+    ClearBody()
+    SectionTitle("OPTIONS", 2)
+
+    local sCard = MakeCard(4, 22, 532, 66)
+    local sTitle = Instance.new("TextLabel", sCard)
+    sTitle.Size = UDim2.new(1, -140, 0, 20)
+    sTitle.Position = UDim2.fromOffset(12, 11)
+    sTitle.BackgroundTransparency = 1
+    sTitle.Text = "Silent File Bridge"
+    sTitle.TextColor3 = Theme.Ink
+    sTitle.Font = Enum.Font.GothamBold
+    sTitle.TextSize = 12
+    sTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+    local sDesc = Instance.new("TextLabel", sCard)
+    sDesc.Size = UDim2.new(1, -140, 0, 18)
+    sDesc.Position = UDim2.fromOffset(12, 33)
+    sDesc.BackgroundTransparency = 1
+    sDesc.Text = CanUseFileBridge()
+        and "Reads/writes bridge file without chat output."
+        or "File API missing; chat fallback active."
+    sDesc.TextColor3 = Theme.Muted
+    sDesc.Font = Enum.Font.Gotham
+    sDesc.TextSize = 11
+    sDesc.TextXAlignment = Enum.TextXAlignment.Left
+
+    ActionChip(sCard, SilentMode and "ON" or "OFF", 424, 18, 96, 30, SilentMode, function()
+        SilentMode = not SilentMode
+        ModeBadge.Text = SilentMode and "SILENT // FILE" or "CHAT // LIVE"
+        ModeBadge.TextColor3 = SilentMode and Theme.Lime or Theme.Amber
+        AddLog("SilentMode = " .. tostring(SilentMode))
+        RenderSettings()
+    end)
+
+    local jCard = MakeCard(4, 100, 532, 66)
+    local jTitle = Instance.new("TextLabel", jCard)
+    jTitle.Size = UDim2.new(1, -140, 0, 20)
+    jTitle.Position = UDim2.fromOffset(12, 11)
+    jTitle.BackgroundTransparency = 1
+    jTitle.Text = "Smart Jump"
+    jTitle.TextColor3 = Theme.Ink
+    jTitle.Font = Enum.Font.GothamBold
+    jTitle.TextSize = 12
+    jTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+    local jDesc = Instance.new("TextLabel", jCard)
+    jDesc.Size = UDim2.new(1, -140, 0, 18)
+    jDesc.Position = UDim2.fromOffset(12, 33)
+    jDesc.BackgroundTransparency = 1
+    jDesc.Text = "3-ray obstacle and overhead clearance check."
+    jDesc.TextColor3 = Theme.Muted
+    jDesc.Font = Enum.Font.Gotham
+    jDesc.TextSize = 11
+    jDesc.TextXAlignment = Enum.TextXAlignment.Left
+
+    ActionChip(jCard, SmartJumpEnabled and "ON" or "OFF", 424, 18, 96, 30, SmartJumpEnabled, function()
+        SmartJumpEnabled = not SmartJumpEnabled
+        AddLog("SmartJump = " .. tostring(SmartJumpEnabled))
+        RenderSettings()
+    end)
+
+    local pCard = MakeCard(4, 178, 532, 66)
+    local pTitle = Instance.new("TextLabel", pCard)
+    pTitle.Size = UDim2.new(1, -200, 0, 20)
+    pTitle.Position = UDim2.fromOffset(12, 11)
+    pTitle.BackgroundTransparency = 1
+    pTitle.Text = "Command Prefix"
+    pTitle.TextColor3 = Theme.Ink
+    pTitle.Font = Enum.Font.GothamBold
+    pTitle.TextSize = 12
+    pTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+    local PrefixInput = Instance.new("TextBox", pCard)
+    PrefixInput.Size = UDim2.fromOffset(60, 30)
+    PrefixInput.Position = UDim2.fromOffset(354, 18)
+    PrefixInput.BackgroundColor3 = Theme.Bg
+    PrefixInput.TextColor3 = Theme.Ink
+    PrefixInput.Font = Enum.Font.Code
+    PrefixInput.TextSize = 13
+    PrefixInput.Text = Prefix
+    Instance.new("UICorner", PrefixInput).CornerRadius = UDim.new(0, 5)
+
+    ActionChip(pCard, "SAVE", 424, 18, 96, 30, true, function()
+        if PrefixInput.Text ~= "" then
+            Prefix = PrefixInput.Text
+            AddLog("Prefix set to " .. Prefix)
+        end
+    end)
+end
+
+local function RenderLogs()
+    ClearBody()
+    SectionTitle("LOG", 2)
+    local logCard = MakeCard(4, 22, 532, 384)
+    local output = Instance.new("TextLabel", logCard)
+    output.Size = UDim2.new(1, -24, 1, -20)
+    output.Position = UDim2.fromOffset(12, 10)
+    output.BackgroundTransparency = 1
+    output.TextColor3 = Theme.Muted
+    output.Font = Enum.Font.Code
+    output.TextSize = 11
+    output.TextXAlignment = Enum.TextXAlignment.Left
+    output.TextYAlignment = Enum.TextYAlignment.Top
+    output.TextWrapped = true
+    output.Text = table.concat(Logs, "\n")
+
+    OnLogUpdated = function()
+        if output and output.Parent then
+            output.Text = table.concat(Logs, "\n")
+        end
+    end
+end
+
+CreateNavTab("Overview", "01", RenderOverview)
+CreateNavTab("Commands", "02", RenderCommandsList)
+CreateNavTab("Execute", "03", RenderExecutePage)
+CreateNavTab("Bots", "04", RenderBots)
+CreateNavTab("Settings", "05", RenderSettings)
+CreateNavTab("Logs", "06", RenderLogs)
+
+SetActiveTab("Overview")
+RenderOverview()
+
+local dragging = false
+local dragStart = nil
+local startPos = nil
+
+local function StartDrag(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = Main.Position
+    end
+end
+
+TrackConn(Top.InputBegan:Connect(StartDrag))
+TrackConn(Sidebar.InputBegan:Connect(StartDrag))
+
+TrackConn(UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        Main.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end))
+
+TrackConn(UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end))
+
+AddLog("RHYTHM V1 loaded cleanly")
