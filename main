@@ -1,0 +1,784 @@
+if type(getgenv) == "function" then
+    pcall(function()
+        if type(Config) == "table" then
+            getgenv().RHYTHM = Config
+        end
+    end)
+end
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+
+local LocalPlayer = Players.LocalPlayer
+while not LocalPlayer do
+    task.wait()
+    LocalPlayer = Players.LocalPlayer
+end
+
+local function SafeTime()
+    local ok, res = pcall(os.date, "%H:%M:%S")
+    if ok and type(res) == "string" and res ~= "" then
+        return res
+    end
+    return tostring(math.floor(os.clock()))
+end
+
+local function CanUseFileBridge()
+    return type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
+end
+
+local function SafeWriteFile(path, content)
+    if type(writefile) ~= "function" then
+        return false
+    end
+    local ok = pcall(writefile, path, content)
+    return ok == true
+end
+
+local function SafeReadFile(path)
+    if not CanUseFileBridge() then
+        return nil
+    end
+    local exOk, exists = pcall(isfile, path)
+    if not exOk or not exists then
+        return nil
+    end
+    local rdOk, data = pcall(readfile, path)
+    if rdOk and type(data) == "string" then
+        return data
+    end
+    return nil
+end
+
+local function GetUiParent()
+    if type(gethui) == "function" then
+        local ok, hui = pcall(gethui)
+        if ok and hui then
+            return hui
+        end
+    end
+    local cgOk, cg = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    if cgOk and cg then
+        return cg
+    end
+    return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local UiParent = GetUiParent()
+
+local ActiveConfig = (type(Config) == "table" and Config)
+    or (type(getgenv) == "function" and type(getgenv().RHYTHM) == "table" and getgenv().RHYTHM)
+    or {}
+
+local Prefix = (type(ActiveConfig.Prefix) == "string" and ActiveConfig.Prefix ~= "") and ActiveConfig.Prefix or "."
+local MasterUsername = (type(ActiveConfig.MasterUsername) == "string" and ActiveConfig.MasterUsername ~= "") and ActiveConfig.MasterUsername or LocalPlayer.Name
+local BotMap = type(ActiveConfig.Bots) == "table" and ActiveConfig.Bots or {}
+local SilentMode = ActiveConfig.SilentMode == true
+local BridgeFile = (type(ActiveConfig.BridgeFile) == "string" and ActiveConfig.BridgeFile ~= "") and ActiveConfig.BridgeFile or "rhythm_v1_bridge.txt"
+local SmartJumpEnabled = ActiveConfig.SmartJump ~= false
+
+local BotCount = 10
+local SelectedBot = "b1"
+local Logs = {}
+local ActiveTracks = {}
+local Connections = {}
+local TowerConnection = nil
+local FollowConnection = nil
+local BridgeRunning = true
+local IsFrozen = false
+local LastJumpTime = 0
+local LastMessageId = ""
+local LastChatSig = ""
+local LastChatTime = 0
+local LastBridgeSeq = ""
+local Gui = nil
+local OnLogUpdated = nil
+local AltStatusSubtitle = nil
+
+local AnimIds = {
+    dance1 = "rbxassetid://507771019",
+    dance2 = "rbxassetid://507776043",
+    dance3 = "rbxassetid://507777268"
+}
+
+local CommandCatalog = {
+    { cmd = ".goto <player> <bot>", desc = "Teleports target bot(s) beside the specified player." },
+    { cmd = ".bring <bot>", desc = "Brings target bot(s) to your current spot." },
+    { cmd = ".follow <player> <bot>", desc = "Walks behind target player with smart 3-ray jumping." },
+    { cmd = ".unfollow <bot>", desc = "Stops following and holds current position." },
+    { cmd = ".tower <player> <bot>", desc = "Stacks target bot(s) vertically above a player." },
+    { cmd = ".untower <bot>", desc = "Releases target bot(s) from tower stacking." },
+    { cmd = ".freeze <bot>", desc = "Toggles anchoring on target bot(s) in place." },
+    { cmd = ".dance <1/2/3> <bot>", desc = "Loops dance 1, 2, or 3 on target bot(s)." },
+    { cmd = ".dance stop <bot>", desc = "Stops active dance animation." }
+}
+
+local function TrackConn(conn)
+    if conn then
+        table.insert(Connections, conn)
+    end
+    return conn
+end
+
+local function AddLog(msg)
+    table.insert(Logs, SafeTime() .. "  " .. tostring(msg))
+    if #Logs > 60 then
+        table.remove(Logs, 1)
+    end
+    if OnLogUpdated then
+        pcall(OnLogUpdated)
+    end
+end
+
+local function FindTargetPlayer(partialName)
+    if type(partialName) ~= "string" or partialName == "" then
+        return nil
+    end
+    local needle = string.lower(partialName)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if string.sub(string.lower(plr.Name), 1, #needle) == needle
+            or string.sub(string.lower(plr.DisplayName), 1, #needle) == needle then
+            return plr
+        end
+    end
+    return nil
+end
+
+local function GetMyBotIndex()
+    local myName = string.lower(LocalPlayer.Name)
+    for i = 1, BotCount do
+        local slot = "b" .. i
+        local assigned = BotMap[slot]
+        if type(assigned) == "string" and assigned ~= "" and string.lower(assigned) == myName then
+            return i, slot
+        end
+    end
+    return nil, nil
+end
+
+local IsMaster = string.lower(LocalPlayer.Name) == string.lower(MasterUsername)
+local _, MyBotSlot = GetMyBotIndex()
+
+local function SetFreeze(state)
+    IsFrozen = state == true
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if root then
+        root.Anchored = IsFrozen
+        if IsFrozen then
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
+end
+
+local function StopTower()
+    if TowerConnection then
+        TowerConnection:Disconnect()
+        TowerConnection = nil
+    end
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if root and not IsFrozen then
+        root.Anchored = false
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end
+    if hum then
+        hum.PlatformStand = false
+    end
+end
+
+local function StopFollow()
+    if FollowConnection then
+        FollowConnection:Disconnect()
+        FollowConnection = nil
+    end
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if root and hum then
+        hum:MoveTo(root.Position)
+    end
+end
+
+local function StopAnim(char)
+    if char and ActiveTracks[char] then
+        local track = ActiveTracks[char]
+        ActiveTracks[char] = nil
+        pcall(function()
+            track:Stop()
+            track:Destroy()
+        end)
+    end
+end
+
+local function PlayAnim(char, animKey, looped)
+    if not char then
+        return
+    end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then
+        return
+    end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = hum
+    end
+    StopAnim(char)
+    local anim = Instance.new("Animation")
+    anim.AnimationId = AnimIds[animKey] or AnimIds.dance1
+    local ok, track = pcall(function()
+        return animator:LoadAnimation(anim)
+    end)
+    anim:Destroy()
+    if ok and track then
+        track.Looped = looped == true
+        track:Play()
+        ActiveTracks[char] = track
+    end
+end
+
+local function ShutdownSession()
+    BridgeRunning = false
+    StopTower()
+    StopFollow()
+    SetFreeze(false)
+    for char, _ in pairs(ActiveTracks) do
+        StopAnim(char)
+    end
+    for _, conn in ipairs(Connections) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    table.clear(Connections)
+    if Gui and Gui.Parent then
+        Gui:Destroy()
+    end
+end
+
+if type(getgenv) == "function" then
+    if type(getgenv().RHYTHM_CLEANUP) == "function" then
+        pcall(getgenv().RHYTHM_CLEANUP)
+    end
+    pcall(function()
+        getgenv().RHYTHM_CLEANUP = ShutdownSession
+    end)
+end
+
+pcall(function()
+    for _, parentObj in ipairs({ UiParent, LocalPlayer:FindFirstChild("PlayerGui") }) do
+        if parentObj then
+            local old = parentObj:FindFirstChild("RHYTHM")
+            if old then
+                old:Destroy()
+            end
+        end
+    end
+end)
+
+TrackConn(RunService.Heartbeat:Connect(function()
+    if not SmartJumpEnabled or IsMaster or IsFrozen or TowerConnection then
+        return
+    end
+    if not GetMyBotIndex() then
+        return
+    end
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum or hum.Health <= 0 then
+        return
+    end
+    if hum.MoveDirection.Magnitude < 0.1 or hum.FloorMaterial == Enum.Material.Air then
+        return
+    end
+    if tick() - LastJumpTime < 0.35 then
+        return
+    end
+
+    local dir = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z).Unit
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = { char }
+
+    local lowHit = workspace:Raycast(root.Position - Vector3.new(0, 1.5, 0), dir * 3.6, rayParams)
+    local midHit = workspace:Raycast(root.Position + Vector3.new(0, 0.4, 0), dir * 3.6, rayParams)
+    local hasObstacle = (lowHit and lowHit.Instance and lowHit.Instance.CanCollide)
+        or (midHit and midHit.Instance and midHit.Instance.CanCollide)
+
+    if hasObstacle then
+        local topClearHit = workspace:Raycast(root.Position + Vector3.new(0, 4.4, 0), dir * 4.0, rayParams)
+        local headClearHit = workspace:Raycast(root.Position + Vector3.new(0, 2.5, 0), Vector3.new(0, 3.2, 0), rayParams)
+        if (not topClearHit or not topClearHit.Instance.CanCollide)
+            and (not headClearHit or not headClearHit.Instance.CanCollide) then
+            LastJumpTime = tick()
+            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+            hum.Jump = true
+        end
+    end
+end))
+
+local function SetAltStatus(text)
+    if AltStatusSubtitle then
+        local tag = MyBotSlot and string.upper(MyBotSlot) or "ALT"
+        AltStatusSubtitle.Text = tag .. "  |  " .. tostring(text)
+    end
+end
+
+local function IsTargeted(botArg)
+    if IsMaster then
+        return false
+    end
+    local idx, slot = GetMyBotIndex()
+    if not idx then
+        return false
+    end
+    if botArg == "all" or botArg == slot then
+        return true, idx
+    end
+    return false
+end
+
+local function ExecuteCommand(raw, senderName)
+    if type(senderName) ~= "string" or string.lower(senderName) ~= string.lower(MasterUsername) then
+        return
+    end
+    if type(raw) ~= "string" or raw:sub(1, #Prefix) ~= Prefix then
+        return
+    end
+
+    local args = {}
+    for word in raw:sub(#Prefix + 1):gmatch("%S+") do
+        table.insert(args, word)
+    end
+
+    local cmd = string.lower(args[1] or "")
+    if cmd == "" then
+        return
+    end
+
+    if cmd == "dance" and string.lower(args[2] or "") == "stop" then
+        cmd = "dance-stop"
+        table.remove(args, 2)
+        args[1] = "dance-stop"
+    end
+
+    local lastArg = string.lower(args[#args] or "")
+    local bot = SelectedBot
+    local hasExplicitBot = false
+    if #args > 1 and (lastArg == "all" or lastArg:match("^b%d+$")) then
+        bot = lastArg
+        hasExplicitBot = true
+    end
+
+    local validCmds = {
+        ["goto"] = true, ["bring"] = true, ["tower"] = true, ["untower"] = true,
+        ["follow"] = true, ["unfollow"] = true, ["freeze"] = true, ["unfreeze"] = true,
+        ["dance"] = true, ["dance-stop"] = true
+    }
+    if not validCmds[cmd] then
+        AddLog("Unknown command: " .. cmd)
+        return
+    end
+
+    local targeted, botIndex = IsTargeted(bot)
+    if not targeted then
+        return
+    end
+
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if not myRoot then
+        return
+    end
+
+    local masterPlr = Players:FindFirstChild(MasterUsername) or FindTargetPlayer(MasterUsername)
+    local targetArg = args[2]
+    if hasExplicitBot and #args == 2 then
+        targetArg = nil
+    end
+
+    if cmd == "goto" or cmd == "bring" then
+        StopTower()
+        StopFollow()
+        SetFreeze(false)
+        local target = (cmd == "bring") and masterPlr or (FindTargetPlayer(targetArg) or masterPlr)
+        local targetRoot = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+        if not targetRoot then
+            return
+        end
+        local spread = (bot == "all") and ((botIndex - 1) * 3) or 0
+        myChar:PivotTo(targetRoot.CFrame * CFrame.new(spread, 0, -4))
+        SetAltStatus("Moved to " .. target.Name)
+        AddLog("Moved to " .. target.Name)
+
+    elseif cmd == "tower" then
+        StopTower()
+        StopFollow()
+        SetFreeze(false)
+        local target = FindTargetPlayer(targetArg) or masterPlr
+        if not target then
+            return
+        end
+        local stackIdx = (bot == "all") and botIndex or 1
+        local myHum = myChar:FindFirstChildOfClass("Humanoid")
+        if myHum then
+            myHum.PlatformStand = true
+        end
+        TowerConnection = RunService.Heartbeat:Connect(function()
+            local char = LocalPlayer.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local targetRoot = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+            if not root or not targetRoot then
+                return
+            end
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            char:PivotTo(targetRoot.CFrame * CFrame.new(0, stackIdx * 5.2, 0))
+        end)
+        SetAltStatus("Tower on " .. target.Name)
+        AddLog("Tower on " .. target.Name)
+
+    elseif cmd == "untower" then
+        StopTower()
+        SetAltStatus("Master: " .. MasterUsername)
+        AddLog("Untowered")
+
+    elseif cmd == "follow" then
+        StopTower()
+        StopFollow()
+        SetFreeze(false)
+        local target = FindTargetPlayer(targetArg) or masterPlr
+        if not target then
+            return
+        end
+        local offset = (bot == "all") and ((botIndex - 1) * 3) or 0
+        FollowConnection = RunService.Heartbeat:Connect(function()
+            local char = LocalPlayer.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local targetRoot = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+            if not root or not hum or not targetRoot then
+                return
+            end
+            local goalPos = (targetRoot.CFrame * CFrame.new(offset, 0, 4)).Position
+            if (Vector3.new(goalPos.X, root.Position.Y, goalPos.Z) - root.Position).Magnitude > 2.5 then
+                hum:MoveTo(goalPos)
+            end
+        end)
+        SetAltStatus("Following " .. target.Name)
+        AddLog("Following " .. target.Name)
+
+    elseif cmd == "unfollow" then
+        StopFollow()
+        SetAltStatus("Master: " .. MasterUsername)
+        AddLog("Unfollowed")
+
+    elseif cmd == "freeze" then
+        StopTower()
+        StopFollow()
+        local freezeArg = (hasExplicitBot and #args == 2) and "" or string.lower(args[2] or "")
+        local nextState = (freezeArg == "off") and false or not IsFrozen
+        SetFreeze(nextState)
+        SetAltStatus(nextState and "Frozen" or ("Master: " .. MasterUsername))
+        AddLog(nextState and "Frozen" or "Unfrozen")
+
+    elseif cmd == "unfreeze" then
+        SetFreeze(false)
+        SetAltStatus("Master: " .. MasterUsername)
+        AddLog("Unfrozen")
+
+    elseif cmd == "dance" then
+        local dNum = (hasExplicitBot and #args == 2) and "1" or (args[2] or "1")
+        PlayAnim(myChar, "dance" .. tostring(dNum), true)
+        SetAltStatus("Dance " .. tostring(dNum))
+        AddLog("Dance " .. tostring(dNum))
+
+    elseif cmd == "dance-stop" then
+        StopAnim(myChar)
+        SetAltStatus("Master: " .. MasterUsername)
+        AddLog("Dance stopped")
+    end
+end
+
+local function SendCommand(raw)
+    if not IsMaster then
+        AddLog("Not master account")
+        return
+    end
+    local clean = tostring(raw or ""):match("^%s*(.-)%s*$") or ""
+    if clean == "" then
+        return
+    end
+    if clean:sub(1, #Prefix) ~= Prefix then
+        clean = Prefix .. clean
+    end
+
+    local args = {}
+    for word in clean:sub(#Prefix + 1):gmatch("%S+") do
+        table.insert(args, word)
+    end
+    local lastArg = string.lower(args[#args] or "")
+    if #args >= 1 and lastArg ~= "all" and not lastArg:match("^b%d+$") then
+        clean = clean .. " " .. SelectedBot
+    end
+
+    if SilentMode and CanUseFileBridge() then
+        local seq = tostring(os.clock()) .. "_" .. tostring(math.random(1000, 9999))
+        local encOk, encoded = pcall(function()
+            return HttpService:JSONEncode({
+                seq = seq,
+                sender = LocalPlayer.Name,
+                cmd = clean
+            })
+        end)
+        if encOk and encoded and SafeWriteFile(BridgeFile, encoded) then
+            AddLog("[Silent] " .. clean)
+            return
+        end
+    end
+
+    local sent = false
+    pcall(function()
+        if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+            local channels = TextChatService:FindFirstChild("TextChannels")
+            local general = channels and channels:FindFirstChild("RBXGeneral")
+            if general then
+                general:SendAsync(clean)
+                sent = true
+            end
+        end
+    end)
+    if not sent then
+        pcall(function()
+            local events = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+            local sayReq = events and events:FindFirstChild("SayMessageRequest")
+            if sayReq then
+                sayReq:FireServer(clean, "All")
+            end
+        end)
+    end
+    AddLog("[Chat] " .. clean)
+end
+
+if not IsMaster and CanUseFileBridge() then
+    task.spawn(function()
+        while BridgeRunning do
+            local rawData = SafeReadFile(BridgeFile)
+            if rawData and rawData ~= "" then
+                local ok, decoded = pcall(function()
+                    return HttpService:JSONDecode(rawData)
+                end)
+                if ok and type(decoded) == "table" and decoded.seq and tostring(decoded.seq) ~= LastBridgeSeq then
+                    LastBridgeSeq = tostring(decoded.seq)
+                    ExecuteCommand(tostring(decoded.cmd or ""), tostring(decoded.sender or ""))
+                end
+            end
+            task.wait(0.12)
+        end
+    end)
+end
+
+local function OnChat(msg, senderName)
+    local sig = tostring(senderName) .. ":" .. tostring(msg)
+    if sig == LastChatSig and (tick() - LastChatTime) < 0.25 then
+        return
+    end
+    LastChatSig = sig
+    LastChatTime = tick()
+    ExecuteCommand(msg, senderName)
+end
+
+local function HookPlayer(plr)
+    TrackConn(plr.Chatted:Connect(function(msg)
+        OnChat(msg, plr.Name)
+    end))
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do
+    HookPlayer(plr)
+end
+TrackConn(Players.PlayerAdded:Connect(HookPlayer))
+
+pcall(function()
+    if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+        TrackConn(TextChatService.MessageReceived:Connect(function(message)
+            if message.MessageId == LastMessageId then
+                return
+            end
+            LastMessageId = message.MessageId
+            if message.TextSource then
+                local plr = Players:GetPlayerByUserId(message.TextSource.UserId)
+                if plr then
+                    OnChat(message.Text, plr.Name)
+                end
+            end
+        end))
+    end
+end)
+
+local Theme = {
+    Bg         = Color3.fromRGB(13, 13, 18),
+    Sidebar    = Color3.fromRGB(17, 17, 24),
+    Surface    = Color3.fromRGB(24, 24, 34),
+    SurfaceAlt = Color3.fromRGB(32, 32, 46),
+    Accent     = Color3.fromRGB(139, 92, 246),
+    AccentSoft = Color3.fromRGB(46, 34, 78),
+    Text       = Color3.fromRGB(244, 244, 248),
+    Subtext    = Color3.fromRGB(148, 150, 168),
+    Stroke     = Color3.fromRGB(45, 46, 64),
+    Online     = Color3.fromRGB(52, 211, 153),
+    Warn       = Color3.fromRGB(251, 191, 36)
+}
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "RHYTHM"
+sg.ResetOnSpawn = false
+sg.IgnoreGuiInset = true
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.Parent = UiParent
+Gui = sg
+
+if not IsMaster then
+    local slotText = MyBotSlot and string.upper(MyBotSlot) or "ALT (Unassigned)"
+    local Banner = Instance.new("Frame")
+    Banner.Name = "ConnectedBanner"
+    Banner.Size = UDim2.fromOffset(270, 56)
+    Banner.Position = UDim2.new(1, 20, 1, -72)
+    Banner.BackgroundColor3 = Color3.fromRGB(17, 17, 24)
+    Banner.BorderSizePixel = 0
+    Banner.Parent = sg
+    Instance.new("UICorner", Banner).CornerRadius = UDim.new(0, 10)
+    local st = Instance.new("UIStroke", Banner)
+    st.Color = Color3.fromRGB(45, 46, 64)
+    st.Thickness = 1
+
+    local bar = Instance.new("Frame", Banner)
+    bar.Size = UDim2.new(0, 3, 1, -16)
+    bar.Position = UDim2.fromOffset(8, 8)
+    bar.BackgroundColor3 = Color3.fromRGB(52, 211, 153)
+    bar.BorderSizePixel = 0
+    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+    local tLbl = Instance.new("TextLabel", Banner)
+    tLbl.Size = UDim2.new(1, -28, 0, 18)
+    tLbl.Position = UDim2.fromOffset(20, 9)
+    tLbl.BackgroundTransparency = 1
+    tLbl.Text = "RHYTHM  •  ACTIVE"
+    tLbl.TextColor3 = Color3.fromRGB(244, 244, 248)
+    tLbl.Font = Enum.Font.GothamBold
+    tLbl.TextSize = 12
+    tLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    local sLbl = Instance.new("TextLabel", Banner)
+    sLbl.Size = UDim2.new(1, -28, 0, 16)
+    sLbl.Position = UDim2.fromOffset(20, 29)
+    sLbl.BackgroundTransparency = 1
+    sLbl.Text = slotText .. "  |  Master: " .. MasterUsername
+    sLbl.TextColor3 = Color3.fromRGB(148, 150, 168)
+    sLbl.Font = Enum.Font.Gotham
+    sLbl.TextSize = 11
+    sLbl.TextXAlignment = Enum.TextXAlignment.Left
+    AltStatusSubtitle = sLbl
+
+    TweenService:Create(Banner, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Position = UDim2.new(1, -286, 1, -72)
+    }):Play()
+    AddLog("Connected (" .. slotText .. ")")
+    return
+end
+
+local Main = Instance.new("Frame", Gui)
+Main.Name = "Main"
+Main.Size = UDim2.fromOffset(720, 490)
+Main.Position = UDim2.new(0.5, -360, 0.5, -245)
+Main.BackgroundColor3 = Theme.Bg
+Main.BorderSizePixel = 0
+Main.ClipsDescendants = true
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
+
+local MainStroke = Instance.new("UIStroke", Main)
+MainStroke.Color = Theme.Stroke
+MainStroke.Thickness = 1
+
+local Top = Instance.new("Frame", Main)
+Top.Size = UDim2.new(1, 0, 0, 46)
+Top.BackgroundColor3 = Theme.Sidebar
+Top.BorderSizePixel = 0
+
+local HeaderLine = Instance.new("Frame", Top)
+HeaderLine.Size = UDim2.new(1, 0, 0, 1)
+HeaderLine.Position = UDim2.new(0, 0, 1, -1)
+HeaderLine.BackgroundColor3 = Theme.Stroke
+HeaderLine.BorderSizePixel = 0
+
+local Dot = Instance.new("Frame", Top)
+Dot.Size = UDim2.fromOffset(8, 8)
+Dot.Position = UDim2.fromOffset(16, 19)
+Dot.BackgroundColor3 = Theme.Accent
+Dot.BorderSizePixel = 0
+Instance.new("UICorner", Dot).CornerRadius = UDim.new(1, 0)
+
+local Title = Instance.new("TextLabel", Top)
+Title.Size = UDim2.fromOffset(140, 46)
+Title.Position = UDim2.fromOffset(32, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "RHYTHM"
+Title.TextColor3 = Theme.Text
+Title.Font = Enum.Font.GothamBlack
+Title.TextSize = 15
+Title.TextXAlignment = Enum.TextXAlignment.Left
+
+local VTag = Instance.new("TextLabel", Top)
+VTag.Size = UDim2.fromOffset(36, 18)
+VTag.Position = UDim2.fromOffset(105, 14)
+VTag.BackgroundColor3 = Theme.AccentSoft
+VTag.Text = "V1"
+VTag.TextColor3 = Theme.Accent
+VTag.Font = Enum.Font.GothamBold
+VTag.TextSize = 10
+Instance.new("UICorner", VTag).CornerRadius = UDim.new(0, 5)
+
+local ModeBadge = Instance.new("TextLabel", Top)
+ModeBadge.Size = UDim2.fromOffset(124, 22)
+ModeBadge.Position = UDim2.new(1, -216, 0, 12)
+ModeBadge.BackgroundColor3 = Theme.Surface
+ModeBadge.Text = SilentMode and "● SILENT BRIDGE" or "● CHAT MODE"
+ModeBadge.TextColor3 = SilentMode and Theme.Online or Theme.Warn
+ModeBadge.Font = Enum.Font.GothamBold
+ModeBadge.TextSize = 10
+Instance.new("UICorner", ModeBadge).CornerRadius = UDim.new(0, 6)
+
+local MinBtn = Instance.new("TextButton", Top)
+MinBtn.Size = UDim2.fromOffset(28, 28)
+MinBtn.Position = UDim2.new(1, -74, 0, 9)
+MinBtn.BackgroundColor3 = Theme.Surface
+MinBtn.Text = "–"
+MinBtn.TextColor3 = Theme.Subtext
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.TextSize = 16
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 6)
+
+local CloseBtn = Instance.new("TextButton", Top)
+CloseBtn.Size = UDim2.fromOffset(28, 28)
+CloseBtn.Position = UDim2.new(1, -40, 0, 9)
+CloseBtn.BackgroundColor3 = Theme.Surface
+CloseBtn.Text = "×"
+CloseBtn.TextColor3 = Theme.Subtext
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 17
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
+
+local Minimized = false
+Min
