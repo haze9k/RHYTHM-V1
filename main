@@ -1470,7 +1470,7 @@ end
 local function RenderLogs()
     ClearBody()
     SectionTitle("LOG", 2)
-    local logCard = MakeCard(4, 22, 532, 384
+    local logCard = MakeCard(4, 22, 532, 384)
     local output = Instance.new("TextLabel", logCard)
     output.Size = UDim2.new(1, -24, 1, -20)
     output.Position = UDim2.fromOffset(12, 10)
