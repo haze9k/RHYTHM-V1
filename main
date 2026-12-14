@@ -1358,4 +1358,55 @@ local function RenderLogs()
     output.TextXAlignment = Enum.TextXAlignment.Left
     output.TextYAlignment = Enum.TextYAlignment.Top
     output.TextWrapped = true
-    output.Text = table.concat(Logs, "\
+    output.Text = table.concat(Logs, "\n")
+
+    OnLogUpdated = function()
+        if output and output.Parent then
+            output.Text = table.concat(Logs, "\n")
+        end
+    end
+end
+
+CreateNavTab("Overview", "01", RenderOverview)
+CreateNavTab("Commands", "02", RenderCommandsList)
+CreateNavTab("Execute", "03", RenderExecutePage)
+CreateNavTab("Bots", "04", RenderBots)
+CreateNavTab("Settings", "05", RenderSettings)
+CreateNavTab("Logs", "06", RenderLogs)
+
+SetActiveTab("Overview")
+RenderOverview()
+
+local dragging = false
+local dragStart, startPosition
+
+local function BeginDrag(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPosition = Main.Position
+    end
+end
+
+TrackConn(Top.InputBegan:Connect(BeginDrag))
+TrackConn(Sidebar.InputBegan:Connect(BeginDrag))
+
+TrackConn(UserInputService.InputChanged:Connect(function(input)
+    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - dragStart
+        Main.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+    end
+end))
+
+TrackConn(UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
+end))
+
+AddLog("RHYTHM V1 loaded cleanly")
